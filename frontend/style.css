@@ -1,4 +1,4 @@
-/* GrowthPulse v1 — Cars24 frontend
+/* GrowthPulse v1 - Cars24 frontend
    --------------------------------- */
 :root {
   --bg: #0b1020;
@@ -510,7 +510,7 @@ em { font-style: normal; color: var(--accent); }
 
 /* ---------- DASHBOARD HERO ---------- */
 .dash-hero {
-  /* Single column now — quote card removed */
+  /* Single column now - quote card removed */
   padding: 8px 0 28px;
   max-width: 880px;
 }
@@ -543,14 +543,25 @@ em { font-style: normal; color: var(--accent); }
 
 /* ---------- KPI STRIP ---------- */
 .kpi-strip {
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));   /* allow children to shrink */
   gap: 12px; margin: 12px 0 24px;
 }
 .kpi {
   background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 16px 18px;
+  min-width: 0;             /* required for grid children to shrink below content size */
 }
-.kpi-v { display: block; font-weight: 800; font-size: 26px; line-height: 1.1; }
+.kpi-v {
+  display: block; font-weight: 800;
+  font-size: clamp(18px, 1.6vw, 24px);   /* scale down on narrow viewports */
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
 .kpi-v.kpi-bad { color: var(--bad); }
 .kpi-l { display: block; color: var(--muted); font-size: 12px; margin-top: 6px; }
 

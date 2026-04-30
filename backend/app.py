@@ -357,20 +357,56 @@ def chat(req: ChatRequest) -> Dict[str, Any]:
             },
         }
     except Exception as exc:
+        # Last-resort fallback: classify deterministically with the mock router
+        # and dispatch to the keyword-detected specialist, so the user always
+        # sees a useful answer instead of a bare "ERROR" pill.
         import traceback, sys
-        print(f"[/api/chat] FAILED: {exc}", file=sys.stderr)
+        print(f"[/api/chat] LLM path failed: {exc}; using deterministic fallback.", file=sys.stderr)
         traceback.print_exc()
-        msg = (
-            "I hit a server-side error while answering. "
-            f"({type(exc).__name__}: {exc}) "
-            "Check the Render Logs tab for the full traceback."
-        )
-        MEMORY.append(req.session_id, "assistant", msg)
+
+        from .llm import MockChatLLM
+        decision = MockChatLLM().classify_route(query)
+        # Make sure the decision is valid in shape
+        decision.setdefault("suggested_specialists", [])
+        route = decision["route"]
+
+        if route == "GENERAL" or not decision["suggested_specialists"]:
+            answer = (
+                "I'm running in deterministic fallback mode because the live model "
+                "is unavailable. Try a question with a campaign ID like NB001 or a "
+                "metric like CTR/ROAS/budget pacing and I'll route it to the right specialist."
+            )
+            result = {"agent": "Fallback", "answer": answer, "specialists_consulted": [], "specialist_outputs": []}
+        else:
+            spec_name = decision["suggested_specialists"][0]
+            runner = SPECIALIST_RUNNERS.get(spec_name)
+            try:
+                spec = runner(query, history) if runner else None
+                result = {
+                    "agent": spec.get("agent", spec_name) if spec else spec_name,
+                    "answer": (spec or {}).get("answer", "Fallback answer."),
+                    "specialists_consulted": [spec_name],
+                    "specialist_outputs": [spec or {}],
+                }
+            except Exception as exc2:
+                result = {
+                    "agent": "Fallback",
+                    "answer": f"Tool dispatch failed: {exc2}",
+                    "specialists_consulted": [], "specialist_outputs": [],
+                }
+
+        MEMORY.append(req.session_id, "assistant", result["answer"])
         return {
-            "router": {"route": "ERROR", "reason": str(exc), "suggested_specialists": []},
-            "result": {"agent": "ErrorHandler", "answer": msg, "specialists_consulted": [], "specialist_outputs": []},
-            "trace": {"route": "ERROR", "specialists_consulted": [], "tool_calls": []},
-            "error": str(exc),
+            "router": {"route": route, "reason": "Deterministic fallback (LLM unavailable).", "suggested_specialists": decision["suggested_specialists"]},
+            "result": result,
+            "trace": {
+                "route": route,
+                "specialists_consulted": result["specialists_consulted"],
+                "tool_calls": [
+                    {"specialist": o.get("agent", ""), "tool_calls": o.get("tool_calls", [])}
+                    for o in result.get("specialist_outputs", []) if o
+                ],
+            },
         }
 
 

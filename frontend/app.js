@@ -1,5 +1,5 @@
 /**
- * GrowthPulse — front-end controller (vanilla JS, two-view SPA).
+ * GrowthPulse - front-end controller (vanilla JS, two-view SPA).
  *
  *  Page 1 (#/dashboard, default): business hero, KPIs, charts, top campaigns,
  *                                 ads upload (Google/Meta CSV/XLSX).
@@ -33,10 +33,18 @@
 
   // ------- Format helpers -------
   function inr(n) {
-    if (n == null) return "—";
+    if (n == null) return "-";
     if (n >= 1e7) return "₹" + (n / 1e7).toFixed(2) + " Cr";
     if (n >= 1e5) return "₹" + (n / 1e5).toFixed(2) + " L";
     if (n >= 1000) return "₹" + (n / 1000).toFixed(1) + "k";
+    return "₹" + Math.round(n);
+  }
+  // Compact INR for tight KPI cells (no space before unit)
+  function inrCompact(n) {
+    if (n == null) return "-";
+    if (n >= 1e7) return "₹" + (n / 1e7).toFixed(1) + "Cr";
+    if (n >= 1e5) return "₹" + (n / 1e5).toFixed(1) + "L";
+    if (n >= 1000) return "₹" + (n / 1000).toFixed(0) + "k";
     return "₹" + Math.round(n);
   }
   function escapeHtml(s) {
@@ -125,7 +133,7 @@
   function paintAccountSummary(s) {
     $("#stat-campaigns").textContent = s.total_active_campaigns;
     $("#stat-critical").textContent  = s.campaigns_with_critical_status;
-    $("#stat-spend").textContent     = `${inr(s.total_spend_so_far_inr)} / ${inr(s.total_daily_budget_inr)}`;
+    $("#stat-spend").textContent     = `${inrCompact(s.total_spend_so_far_inr)}/${inrCompact(s.total_daily_budget_inr)}`;
     $("#stat-cpl").textContent       = inr(s.blended_seller_cpl_inr);
     $("#stat-roas").textContent      = (s.blended_buyer_roas || 0).toFixed(2) + "×";
 
@@ -419,7 +427,7 @@
     if (synth) synth.innerHTML = formatAnswer(res.answer);
   }
   function renderCard(c) {
-    const inrFmt = (n) => !n ? "—" : (n >= 1e5 ? "₹" + (n/1e5).toFixed(2) + " L" : n >= 1000 ? "₹" + (n/1000).toFixed(1) + "k" : "₹" + Math.round(n));
+    const inrFmt = (n) => !n ? "-" : (n >= 1e5 ? "₹" + (n/1e5).toFixed(2) + " L" : n >= 1000 ? "₹" + (n/1000).toFixed(1) + "k" : "₹" + Math.round(n));
     const metricsHtml = (c.metrics || []).map(m => `<div class="bcard-metric flag-${m.flag}"><small>${escapeHtml(m.label)}</small><strong>${escapeHtml(m.value)}</strong></div>`).join("");
     const specHtml = (c.specialists || []).map(s => `<span class="chip ${s}">${s}</span>`).join("");
     return `
@@ -438,20 +446,24 @@
     if (!query.trim()) return;
     appendUser(query);
     $("#chat-input").value = "";
+    // Reset the route pill to a friendly label so it doesn't keep saying ERROR
+    $("#chat-route-pill").textContent = "thinking";
     setSending(true);
-    const placeholder = appendBot('<span class="typing"><span></span><span></span><span></span></span> Routing your question…');
+    const placeholder = appendBot('<span class="typing"><span></span><span></span><span></span></span> Routing your question...');
     try {
       const ct = $("#campaign-filter").value;
       const res = await apiPOST("/api/chat", { session_id: SESSION_ID, query, campaign_type: ct === "All Campaigns" ? null : ct });
       placeholder.remove();
-      const route = res.router?.route || "GENERAL";
-      $("#chat-route-pill").textContent = route;
+      const rawRoute = res.router?.route || "GENERAL";
+      const friendly = rawRoute === "ERROR" ? "fallback" : rawRoute.toLowerCase();
+      $("#chat-route-pill").textContent = friendly;
       const specialists = res.result.specialists_consulted || [];
       const owner = res.result.agent || "GeneralLLM";
       appendBot(specialistsHtml(specialists.length ? specialists : [owner], owner) + formatAnswer(res.result.answer));
-      paintTrace({ route, reason: res.router?.reason, specialists_consulted: specialists, tool_calls: res.trace?.tool_calls || [] });
+      paintTrace({ route: rawRoute, reason: res.router?.reason, specialists_consulted: specialists, tool_calls: res.trace?.tool_calls || [] });
     } catch (e) {
-      placeholder.innerHTML = "❌ Request failed: " + e.message;
+      placeholder.innerHTML = "Request failed: " + e.message;
+      $("#chat-route-pill").textContent = "retry";
     } finally { setSending(false); }
   }
   function setSending(b) { $("#chat-input").disabled = b; $$(".btn-send").forEach(x => x.disabled = b); }
@@ -464,7 +476,7 @@
   }
   function paintTrace(trace) {
     const body = $("#trace-body"); if (!body) return;
-    const route = trace.route || "—"; const reason = trace.reason || "";
+    const route = trace.route || "-"; const reason = trace.reason || "";
     const chips = (trace.specialists_consulted || []).map(s => `<span class="trace-chip">${s}</span>`).join("");
     const callsHtml = (trace.tool_calls || []).map(g => {
       const tc = (g.tool_calls || []).map(c => `<li><code>${c.tool}</code>(${escapeHtml(JSON.stringify(c.args))})</li>`).join("");
